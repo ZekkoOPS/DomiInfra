@@ -1,0 +1,193 @@
+services:
+  lab-keygen:
+    build: ./infrastructure/lab
+    image: domiinfra-lab-linux
+    profiles: [lab]
+    restart: "no"
+    entrypoint: ["/bin/sh"]
+    command:
+      - -ec
+      - |
+        if [ ! -s /keys/id_ed25519 ]; then
+          ssh-keygen -q -t ed25519 -N '' -C domiinfra-local-lab -f /keys/id_ed25519
+        fi
+        for host in lab-linux-healthy lab-linux-degraded; do
+          if [ ! -s "/keys/$${host}_host_key" ]; then
+            ssh-keygen -q -t ed25519 -N '' -f "/keys/$${host}_host_key"
+          fi
+        done
+        printf '[lab-linux-healthy]:2222 %s\n[lab-linux-degraded]:2222 %s\n' \
+          "$$(cat /keys/lab-linux-healthy_host_key.pub)" \
+          "$$(cat /keys/lab-linux-degraded_host_key.pub)" > /keys/known_hosts
+        chown 65532:65532 /keys/id_ed25519 /keys/known_hosts
+        chmod 600 /keys/id_ed25519 /keys/*_host_key
+        chmod 644 /keys/id_ed25519.pub /keys/known_hosts /keys/*_host_key.pub
+    volumes:
+      - lab_ssh_keys:/keys
+    networks: [execution]
+
+  lab-linux-healthy:
+    image: domiinfra-lab-linux
+    profiles: [lab]
+    hostname: lab-linux-healthy
+    environment:
+      LAB_PROFILE: healthy
+      LAB_HOST_ID: lab-linux-healthy
+    volumes:
+      - lab_ssh_keys:/run/domiinfra-lab:ro
+      - lab_logs_healthy:/var/log/domiinfra-lab
+    depends_on:
+      lab-keygen: { condition: service_completed_successfully }
+    networks: [execution]
+    expose: ["2222"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID, SYS_CHROOT]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 2222"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  lab-linux-degraded:
+    image: domiinfra-lab-linux
+    profiles: [lab]
+    hostname: lab-linux-degraded
+    environment:
+      LAB_PROFILE: degraded
+      LAB_HOST_ID: lab-linux-degraded
+    volumes:
+      - lab_ssh_keys:/run/domiinfra-lab:ro
+      - lab_logs_degraded:/var/log/domiinfra-lab
+    depends_on:
+      lab-keygen: { condition: service_completed_successfully }
+    networks: [execution]
+    expose: ["2222"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID, SYS_CHROOT]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 2222"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  worker:
+    environment:
+      DOMIINFRA_LAB_EXECUTION_ENABLED: "true"
+    volumes:
+      - lab_ssh_keys:/run/domiinfra-lab:ro
+
+  api:
+    environment:
+      DOMIINFRA_INGESTION_INTERNAL_SECRET: "domiinfra-lab-ingestion-only-2026"
+
+  alloy:
+    image: grafana/alloy:v1.18.0
+    profiles: [lab]
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy", "--disable-reporting"]
+    volumes:
+      - ./infrastructure/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy_data:/var/lib/alloy
+      - lab_logs_healthy:/logs/healthy:ro
+      - lab_logs_degraded:/logs/degraded:ro
+    depends_on: [loki, lab-linux-healthy, lab-linux-degraded]
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+
+  lab-agent-bootstrap:
+    build: ./backend
+    profiles: [lab]
+    user: "0:0"
+    command: ["python", "-m", "app.lab_agent_bootstrap"]
+    environment:
+      DOMIINFRA_DATABASE_URL: postgresql+asyncpg://domiinfra:${DOMIINFRA_DB_PASSWORD}@postgres:5432/domiinfra
+      DOMIINFRA_LAB_EXECUTION_ENABLED: "true"
+    volumes:
+      - lab_agent_enrollment:/enrollment
+    depends_on:
+      api: { condition: service_started }
+      postgres: { condition: service_healthy }
+    networks: [data]
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  lab-agent-enroll:
+    build: ./infrastructure/lab-agent
+    profiles: [lab]
+    volumes:
+      - lab_agent_enrollment:/enrollment
+      - lab_agent_certs:/certs
+    depends_on:
+      lab-agent-bootstrap: { condition: service_completed_successfully }
+      api: { condition: service_started }
+      vault: { condition: service_started }
+    networks: [application]
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  lab-agent-ingress:
+    image: nginx:1.29-alpine
+    profiles: [lab]
+    volumes:
+      - ./infrastructure/nginx/lab-agent-ingress.conf:/etc/nginx/nginx.conf:ro
+      - lab_agent_certs:/certs:ro
+    depends_on:
+      lab-agent-enroll: { condition: service_completed_successfully }
+      api: { condition: service_started }
+      loki: { condition: service_started }
+    networks: [application, data]
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run]
+    security_opt: ["no-new-privileges:true"]
+
+  lab-agent-app:
+    image: alpine:3.22
+    profiles: [lab]
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        mkdir -p /logs
+        while true; do
+          printf '%s INFO autonomous lab application heartbeat\n' "$$(date -Iseconds)" >> /logs/application.log
+          sleep 15
+        done
+    volumes:
+      - lab_agent_logs:/logs
+    networks: [execution]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  lab-agent-alloy:
+    image: grafana/alloy:v1.18.0
+    profiles: [lab]
+    user: "0:0"
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/tmp/alloy", "--disable-reporting"]
+    volumes:
+      - ./infrastructure/alloy/lab-agent.alloy:/etc/alloy/config.alloy:ro
+      - lab_agent_certs:/certs:ro
+      - lab_agent_logs:/logs:ro
+    depends_on:
+      lab-agent-enroll: { condition: service_completed_successfully }
+      lab-agent-ingress: { condition: service_started }
+      lab-agent-app: { condition: service_started }
+    networks: [data]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+volumes:
+  lab_ssh_keys: {}
+  lab_logs_healthy: {}
+  lab_logs_degraded: {}
+  alloy_data: {}
+  lab_agent_enrollment: {}
+  lab_agent_certs: {}
+  lab_agent_logs: {}

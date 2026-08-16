@@ -1,0 +1,38 @@
+// Template rendered during enrollment. Required environment variables:
+// DOMIINFRA_SERVER_ID and DOMIINFRA_LOKI_URL.
+
+local.file_match "approved_application_logs" {
+  path_targets = [
+    { "__path__" = "/var/log/nginx/*.log", "source" = "nginx" },
+    { "__path__" = "/var/log/domiinfra-approved/*.log", "source" = "application" },
+  ]
+}
+
+loki.source.file "approved_application_logs" {
+  targets = local.file_match.approved_application_logs.targets
+  forward_to = [loki.relabel.identity.receiver]
+}
+
+loki.source.journal "system" {
+  max_age       = "48h"
+  forward_to    = [loki.relabel.identity.receiver]
+  labels        = { source = "systemd-journal" }
+}
+
+loki.relabel "identity" {
+  rule { target_label = "server" replacement = sys.env("DOMIINFRA_SERVER_ID") }
+  rule { target_label = "environment" replacement = sys.env("DOMIINFRA_ENVIRONMENT") }
+  forward_to = [loki.write.domiinfra.receiver]
+}
+
+loki.write "domiinfra" {
+  endpoint {
+    url = sys.env("DOMIINFRA_LOKI_URL")
+    tenant_id = sys.env("DOMIINFRA_SERVER_ID")
+    tls_config {
+      ca_file   = "/etc/alloy/certs/ca.crt"
+      cert_file = "/etc/alloy/certs/client.crt"
+      key_file  = "/etc/alloy/certs/client.key"
+    }
+  }
+}

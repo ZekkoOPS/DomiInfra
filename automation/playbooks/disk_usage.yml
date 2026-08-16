@@ -1,0 +1,14 @@
+---
+- name: Collect disk usage safely
+  hosts: all
+  gather_facts: true
+  become: false
+  tasks:
+    - name: Return mounted volumes on Linux
+      ansible.builtin.debug:
+        var: ansible_mounts
+      when: ansible_os_family != "Windows"
+    - name: Return mounted volumes on Windows
+      ansible.builtin.debug:
+        var: ansible_facts.disks
+      when: ansible_os_family == "Windows"

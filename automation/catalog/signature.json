@@ -1,0 +1,16 @@
+{
+  "manifest": {
+    "schema": 1,
+    "catalog_version": 1,
+    "signed_at": "2026-08-16T19:20:51.281822+00:00",
+    "signer": "DomiInfra local review",
+    "files": {
+      "catalog/actions.yml": "d103342c3b85aa95d9da2c265a3ab53410e3ce39303ca011970c71863238ea92",
+      "playbooks/connection_check.yml": "729bb34434706a13539a78e2f04f2e13ff6b442ffee55888815403d83c0e70cc",
+      "playbooks/disk_usage.yml": "28813e1776b2e1cd245f6613ea7cbf4b428d7e0a10c41e783a13a330bc6251c7",
+      "playbooks/purge_temp.yml": "33c29da2cbf42d2ec1717ceffb2b87be040d616049225bacc735f1def6160093",
+      "playbooks/restart_service.yml": "e3384e7cf652f6ed9e4a50ac07d7db74866ce6b231a239b9e3a13b12a894305c"
+    }
+  },
+  "signature": "h4s9DHpI8RY1sY/rXYbrOxYmh6ByGn56b5ly7qeMabGExlyKFQJhD9cyDL1Ws5SGQDfs8qvjo8nC+tGa8jU2BQ=="
+}

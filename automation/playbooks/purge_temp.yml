@@ -1,0 +1,21 @@
+---
+- name: Purge controlee des fichiers temporaires
+  hosts: all
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Rechercher les fichiers temporaires arrives a retention
+      ansible.builtin.find:
+        paths: /var/tmp/domiinfra
+        age: "{{ retention_days }}d"
+        file_type: file
+        recurse: true
+      register: temporary_files
+      when: ansible_os_family != "Windows"
+
+    - name: Supprimer uniquement les fichiers trouves dans le chemin approuve
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ temporary_files.files | default([]) }}"
+      when: ansible_os_family != "Windows"

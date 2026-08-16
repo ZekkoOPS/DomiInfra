@@ -1,0 +1,24 @@
+---
+- name: Vérifier la préparation de la cible DomiInfra
+  hosts: all
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Vérifier la connexion Python sur Linux
+      ansible.builtin.ping:
+      when: ansible_connection == "ssh"
+
+    - name: Vérifier la connexion PowerShell sur Windows
+      ansible.windows.win_ping:
+      when: ansible_connection == "winrm"
+
+    - name: Vérifier l'élévation sudo en lecture seule
+      ansible.builtin.stat:
+        path: /root
+      become: true
+      become_user: root
+      when: ansible_connection == "ssh"
+
+    - name: Confirmer la préparation de la cible
+      ansible.builtin.debug:
+        msg: "DomiInfra preflight succeeded: transport, identity and privilege escalation are ready"

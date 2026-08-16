@@ -1,0 +1,17 @@
+---
+- name: Redemarrage controle d'un service autorise
+  hosts: all
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Redemarrer le service Linux selectionne dans l'inventaire DomiInfra
+      ansible.builtin.service:
+        name: "{{ service_id }}"
+        state: restarted
+      when: ansible_os_family != "Windows"
+
+    - name: Redemarrer le service Windows selectionne dans l'inventaire DomiInfra
+      ansible.windows.win_service:
+        name: "{{ service_id }}"
+        state: restarted
+      when: ansible_os_family == "Windows"

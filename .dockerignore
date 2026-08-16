@@ -1,0 +1,10 @@
+.git
+.vinext
+.next
+.wrangler
+.npm-cache
+node_modules
+outputs
+work
+.env
+*.log

@@ -1,0 +1,53 @@
+version: 1
+actions:
+  - id: connection_check
+    name: Tester la connexion
+    description: Vérifie le transport, l'identité Vault et l'élévation sans modifier la cible.
+    runner: ansible
+    playbook: playbooks/connection_check.yml
+    permissions: [operator, admin]
+    timeout_seconds: 45
+    max_parallel_targets: 10
+    approval:
+      production: false
+    parameters: {}
+  - id: disk_usage_check
+    name: Vérifier l'espace disque
+    description: Collecte en lecture seule l'utilisation des volumes.
+    runner: ansible
+    playbook: playbooks/disk_usage.yml
+    permissions: [developer, operator, admin]
+    timeout_seconds: 60
+    max_parallel_targets: 20
+    approval:
+      production: false
+    parameters: {}
+  - id: purge_temp_files
+    name: Purger les fichiers temporaires
+    description: Supprime uniquement les chemins explicitement approuvés.
+    runner: ansible
+    playbook: playbooks/purge_temp.yml
+    permissions: [operator, admin]
+    timeout_seconds: 300
+    max_parallel_targets: 5
+    approval:
+      production: true
+    parameters:
+      retention_days:
+        type: integer
+        minimum: 7
+        maximum: 90
+  - id: restart_service
+    name: Redémarrer un service
+    description: Redémarre un service choisi dans la liste autorisée de la cible.
+    runner: ansible
+    playbook: playbooks/restart_service.yml
+    permissions: [operator, admin]
+    timeout_seconds: 180
+    max_parallel_targets: 2
+    approval:
+      production: true
+    parameters:
+      service_id:
+        type: catalog_reference
+        catalog: target.allowed_services

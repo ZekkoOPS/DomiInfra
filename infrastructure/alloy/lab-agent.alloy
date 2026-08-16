@@ -1,0 +1,26 @@
+local.file_match "application" {
+  path_targets = [{
+    "__path__" = "/logs/*.log",
+    "server"   = "lab-linux-agent",
+    "source"   = "application",
+    "env"      = "production",
+  }]
+}
+
+loki.source.file "application" {
+  targets    = local.file_match.application.targets
+  forward_to = [loki.write.domiinfra.receiver]
+}
+
+loki.write "domiinfra" {
+  endpoint {
+    url       = "https://lab-agent-ingress:8443/loki/api/v1/push"
+    tenant_id = "lab-linux-agent"
+    tls_config {
+      ca_file     = "/certs/server-ca.crt"
+      cert_file   = "/certs/client.crt"
+      key_file    = "/certs/client.key"
+      server_name = "lab-agent-ingress"
+    }
+  }
+}

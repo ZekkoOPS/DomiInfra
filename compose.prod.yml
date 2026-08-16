@@ -1,0 +1,111 @@
+x-production-defaults: &production-defaults
+  restart: always
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  frontend:
+    <<: *production-defaults
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    read_only: true
+    tmpfs: [/var/cache/nginx, /var/run]
+    mem_limit: 256m
+    cpus: 0.50
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+
+  api:
+    <<: *production-defaults
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 200
+    environment:
+      DOMIINFRA_ENVIRONMENT: production
+
+  worker:
+    <<: *production-defaults
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1770,uid=65532,gid=65532
+    cap_drop: [ALL]
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 300
+    stop_grace_period: 2m
+
+  monitoring-scheduler:
+    <<: *production-defaults
+    cap_drop: [ALL]
+    mem_limit: 256m
+    cpus: 0.25
+    pids_limit: 100
+
+  loki:
+    <<: *production-defaults
+    command: ["-config.file=/etc/loki/config.prod.yml"]
+    volumes:
+      - ./infrastructure/loki/config.prod.yml:/etc/loki/config.prod.yml:ro
+      - loki_data:/loki
+    ports: ["127.0.0.1:3100:3100"]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 300
+
+  postgres:
+    <<: *production-defaults
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 300
+    shm_size: 256m
+    stop_grace_period: 1m
+
+  redis:
+    <<: *production-defaults
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    cpus: 0.50
+    pids_limit: 150
+
+  vault:
+    <<: *production-defaults
+    # L'UI reste disponible en production, mais seulement derrière le Nginx
+    # HTTPS installé sur l'hôte. Ne jamais publier directement en 0.0.0.0.
+    ports:
+      - "${DOMIINFRA_VAULT_PROD_BIND:-127.0.0.1}:${DOMIINFRA_VAULT_UI_PORT:-8200}:8200"
+    environment:
+      VAULT_API_ADDR: ${DOMIINFRA_VAULT_PUBLIC_URL:-https://vault.example.invalid}
+    networks: [data, edge]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    cpus: 0.50
+    pids_limit: 150
+    stop_grace_period: 1m
+
+  gateway:
+    <<: *production-defaults
+    mem_limit: 128m
+    cpus: 0.50
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
